@@ -4,6 +4,7 @@
 
 #include "PluginProcessor.h"
 #include "analysis/Analyzer.h"
+#include "assistant/TargetProfile.h"
 
 #include <memory>
 
@@ -26,13 +27,16 @@ private:
 
     struct Layout
     {
-        juce::Rectangle<int> header, status, spectrum, meters, controls;
+        juce::Rectangle<int> header, status, toolbar, spectrum, meters, controls;
     };
     Layout computeLayout() const;
 
     void timerCallback() override;
     void startCapture();
     void finishCapture();
+    void loadReference();
+    void savePreset();
+    void loadPreset();
     void drawSpectrum (juce::Graphics&, juce::Rectangle<float> area);
     void drawMeters   (juce::Graphics&, juce::Rectangle<float> area);
     void setupKnob (juce::Slider&, juce::Label&, const juce::String& name,
@@ -47,10 +51,19 @@ private:
     juce::ComboBox   targetBox;
     juce::Label      statusLabel;
 
+    juce::TextButton loadRefButton { "LOAD REF" };
+    juce::TextButton savePresetButton { "SAVE" };
+    juce::TextButton loadPresetButton { "LOAD" };
+
+    TargetProfile referenceProfile;
+    bool hasReference = false;
+    std::unique_ptr<juce::FileChooser> chooser;
+
     bool capturing = false;
     int  captureFramesRemaining = 0;
     static constexpr double captureSeconds = 6.0;
     static constexpr int timerHz = 30;
+    static constexpr int referenceItemId = 3;
 
     juce::Slider inputGainKnob, ceilingKnob, clipDriveKnob;
     juce::Label  inputGainLabel, ceilingLabel, clipDriveLabel;

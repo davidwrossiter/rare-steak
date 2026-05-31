@@ -3,6 +3,7 @@
 #include "params/Parameters.h"
 #include "assistant/Assistant.h"
 #include "assistant/TargetProfile.h"
+#include "assistant/ReferenceAnalyzer.h"
 
 #include <cmath>
 
@@ -14,7 +15,7 @@ namespace
     const juce::Colour kGrid       { 0x22ffffff };
 
     constexpr float kDisplayRangeDb = 72.0f;
-    constexpr int   kHeaderH = 44, kStatusH = 18, kMetersHeight = 70, kControlsHeight = 116;
+    constexpr int   kHeaderH = 44, kStatusH = 18, kToolbarH = 30, kMetersHeight = 70, kControlsHeight = 116;
 }
 
 //==============================================================================
@@ -25,6 +26,8 @@ RareSteakAudioProcessorEditor::RareSteakAudioProcessorEditor (RareSteakAudioProc
 
     targetBox.addItem ("Streaming  -14 LUFS", 1);
     targetBox.addItem ("Loud  -8 LUFS", 2);
+    targetBox.addItem ("Reference (load a file)", referenceItemId);
+    targetBox.setItemEnabled (referenceItemId, false);
     targetBox.setSelectedId (1, juce::dontSendNotification);
     targetBox.setColour (juce::ComboBox::backgroundColourId, kPanel);
     addAndMakeVisible (targetBox);
@@ -32,6 +35,15 @@ RareSteakAudioProcessorEditor::RareSteakAudioProcessorEditor (RareSteakAudioProc
     masterButton.setColour (juce::TextButton::buttonColourId, kAccent);
     masterButton.onClick = [this] { startCapture(); };
     addAndMakeVisible (masterButton);
+
+    for (auto* b : { &loadRefButton, &savePresetButton, &loadPresetButton })
+    {
+        b->setColour (juce::TextButton::buttonColourId, kPanel);
+        addAndMakeVisible (*b);
+    }
+    loadRefButton.onClick    = [this] { loadReference(); };
+    savePresetButton.onClick = [this] { savePreset(); };
+    loadPresetButton.onClick = [this] { loadPreset(); };
 
     statusLabel.setText ("Ready - play your loudest section, then hit MASTER",
                          juce::dontSendNotification);
@@ -43,7 +55,7 @@ RareSteakAudioProcessorEditor::RareSteakAudioProcessorEditor (RareSteakAudioProc
     setupKnob (ceilingKnob,   ceilingLabel,   "CEILING",    params::maxCeiling,   ceilingAtt);
     setupKnob (clipDriveKnob, clipDriveLabel, "CLIP DRIVE", params::maxClipDrive, clipDriveAtt);
 
-    setSize (720, 600);
+    setSize (720, 640);
     startTimerHz (timerHz);
 }
 
@@ -90,18 +102,100 @@ void RareSteakAudioProcessorEditor::startCapture()
 void RareSteakAudioProcessorEditor::finishCapture()
 {
     const auto results = processorRef.getAnalyzer().getResults();
-    const auto& profile = targetBox.getSelectedId() == 2 ? targets::hipHopLoud
-                                                          : targets::hipHopStreaming;
 
-    const auto settings = assistant::compute (results, profile);
+    const int sel = targetBox.getSelectedId();
+    const TargetProfile* profile = &targets::hipHopStreaming;
+    if (sel == referenceItemId && hasReference) profile = &referenceProfile;
+    else if (sel == 2)                          profile = &targets::hipHopLoud;
+
+    const auto settings = assistant::compute (results, *profile);
     assistant::apply (settings, processorRef.getValueTreeState());
 
     processorRef.setCaptureInput (false);
     capturing = false;
     masterButton.setEnabled (true);
-    statusLabel.setText (juce::String ("Mastered toward ") + profile.name
+    statusLabel.setText (juce::String ("Mastered toward ") + profile->name
                              + " - refine the chain to taste",
                          juce::dontSendNotification);
+}
+
+void RareSteakAudioProcessorEditor::loadReference()
+{
+    chooser = std::make_unique<juce::FileChooser> (
+        "Load a reference track", juce::File{}, "*.wav;*.aiff;*.aif;*.flac;*.ogg");
+
+    const auto flags = juce::FileBrowserComponent::openMode
+                     | juce::FileBrowserComponent::canSelectFiles;
+
+    chooser->launchAsync (flags, [this] (const juce::FileChooser& fc)
+    {
+        const auto file = fc.getResult();
+        if (! file.existsAsFile())
+            return;
+
+        TargetProfile p;
+        if (reference::analyzeFile (file, p))
+        {
+            referenceProfile = p;
+            hasReference = true;
+            targetBox.changeItemText (referenceItemId, "Reference: " + file.getFileNameWithoutExtension());
+            targetBox.setItemEnabled (referenceItemId, true);
+            targetBox.setSelectedId (referenceItemId, juce::dontSendNotification);
+            statusLabel.setText ("Reference analysed - hit MASTER to match it", juce::dontSendNotification);
+        }
+        else
+        {
+            statusLabel.setText ("Could not read that audio file", juce::dontSendNotification);
+        }
+    });
+}
+
+void RareSteakAudioProcessorEditor::savePreset()
+{
+    chooser = std::make_unique<juce::FileChooser> (
+        "Save preset", juce::File{}, "*.xml");
+
+    const auto flags = juce::FileBrowserComponent::saveMode
+                     | juce::FileBrowserComponent::canSelectFiles
+                     | juce::FileBrowserComponent::warnAboutOverwriting;
+
+    chooser->launchAsync (flags, [this] (const juce::FileChooser& fc)
+    {
+        auto file = fc.getResult();
+        if (file == juce::File{})
+            return;
+
+        file = file.withFileExtension ("xml");
+        if (auto xml = processorRef.getValueTreeState().copyState().createXml())
+            xml->writeTo (file);
+        statusLabel.setText ("Saved preset: " + file.getFileName(), juce::dontSendNotification);
+    });
+}
+
+void RareSteakAudioProcessorEditor::loadPreset()
+{
+    chooser = std::make_unique<juce::FileChooser> (
+        "Load preset", juce::File{}, "*.xml");
+
+    const auto flags = juce::FileBrowserComponent::openMode
+                     | juce::FileBrowserComponent::canSelectFiles;
+
+    chooser->launchAsync (flags, [this] (const juce::FileChooser& fc)
+    {
+        const auto file = fc.getResult();
+        if (! file.existsAsFile())
+            return;
+
+        if (auto xml = juce::XmlDocument::parse (file))
+        {
+            processorRef.getValueTreeState().replaceState (juce::ValueTree::fromXml (*xml));
+            statusLabel.setText ("Loaded preset: " + file.getFileName(), juce::dontSendNotification);
+        }
+        else
+        {
+            statusLabel.setText ("Could not read that preset", juce::dontSendNotification);
+        }
+    });
 }
 
 void RareSteakAudioProcessorEditor::timerCallback()
@@ -133,6 +227,8 @@ RareSteakAudioProcessorEditor::Layout RareSteakAudioProcessorEditor::computeLayo
     L.header = b.removeFromTop (kHeaderH);
     b.removeFromTop (4);
     L.status = b.removeFromTop (kStatusH);
+    b.removeFromTop (6);
+    L.toolbar = b.removeFromTop (kToolbarH);
     b.removeFromTop (10);
     L.controls = b.removeFromBottom (kControlsHeight);
     b.removeFromBottom (10);
@@ -264,6 +360,13 @@ void RareSteakAudioProcessorEditor::resized()
     targetBox.setBounds (header.removeFromRight (180).reduced (0, 8));
 
     statusLabel.setBounds (L.status);
+
+    auto tb = L.toolbar;
+    loadPresetButton.setBounds (tb.removeFromRight (66).reduced (0, 2));
+    tb.removeFromRight (6);
+    savePresetButton.setBounds (tb.removeFromRight (66).reduced (0, 2));
+    tb.removeFromRight (6);
+    loadRefButton.setBounds (tb.removeFromRight (96).reduced (0, 2));
 
     auto controls = L.controls.reduced (8);
     const int knobW = controls.getWidth() / 3;
