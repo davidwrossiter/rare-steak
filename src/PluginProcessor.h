@@ -3,7 +3,11 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_dsp/juce_dsp.h>
 
+#include <vector>
+
 #include "analysis/Analyzer.h"
+#include "dsp/Module.h"
+#include "dsp/Maximizer.h"
 
 //==============================================================================
 /** rare-steak — intelligent hip-hop mastering.
@@ -24,6 +28,7 @@ public:
     void releaseResources() override;
     bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    void processBlockBypassed (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
 
     //==========================================================================
     juce::AudioProcessorEditor* createEditor() override;
@@ -50,11 +55,21 @@ public:
     //==========================================================================
     juce::AudioProcessorValueTreeState& getValueTreeState() noexcept { return apvts; }
     Analyzer& getAnalyzer() noexcept { return analyzer; }
+    Maximizer& getMaximizer() noexcept { return maximizer; }
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 
     juce::AudioProcessorValueTreeState apvts;
+
+    // The mastering chain: a homogeneous, ordered list of modules. Later phases
+    // prepend EQ, dynamics, saturation, and imager ahead of the maximizer.
+    Maximizer maximizer;
+    std::vector<Module*> chain;
+
+    // Delays the dry signal to match the chain latency when the host bypasses us.
+    juce::dsp::DelayLine<float, juce::dsp::DelayLineInterpolationTypes::None> bypassDelay;
+
     Analyzer analyzer;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (RareSteakAudioProcessor)

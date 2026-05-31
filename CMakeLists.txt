@@ -51,7 +51,9 @@ endif()
 set(RARESTEAK_DSP_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/analysis/LoudnessMeter.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/analysis/SpectrumAnalyzer.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/analysis/Analyzer.cpp)
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/analysis/Analyzer.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/dsp/Limiter.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/dsp/Maximizer.cpp)
 
 # --- The plugin --------------------------------------------------------------
 juce_add_plugin(RareSteak
@@ -108,7 +110,8 @@ if(RARESTEAK_BUILD_TESTS)
     target_sources(RareSteakTests PRIVATE
         tests/main.cpp
         src/analysis/LoudnessMeter.cpp
-        src/analysis/SpectrumAnalyzer.cpp)
+        src/analysis/SpectrumAnalyzer.cpp
+        src/dsp/Limiter.cpp)
 
     target_include_directories(RareSteakTests PRIVATE src ${libebur128_SOURCE_DIR}/ebur128)
 

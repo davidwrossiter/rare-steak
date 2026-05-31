@@ -6,6 +6,9 @@
 
 #include "analysis/LoudnessMeter.h"
 #include "analysis/SpectrumAnalyzer.h"
+#include "dsp/Limiter.h"
+
+#include <juce_audio_basics/juce_audio_basics.h>
 
 #include <cmath>
 #include <iostream>
@@ -142,12 +145,98 @@ static void testSpectrum()
 }
 
 //==============================================================================
+namespace
+{
+    // Run a planar signal through the limiter, in blocks, in place.
+    void runLimiter (Limiter& lim, juce::AudioBuffer<float>& buf, int block)
+    {
+        const int n = buf.getNumSamples();
+        for (int i = 0; i < n; i += block)
+        {
+            const int len = std::min (block, n - i);
+            juce::AudioBuffer<float> sub (buf.getArrayOfWritePointers(),
+                                          buf.getNumChannels(), i, len);
+            lim.process (sub);
+        }
+    }
+
+    double outputTruePeakDb (const juce::AudioBuffer<float>& buf, double sr)
+    {
+        LoudnessMeter m;
+        m.prepare (sr, 2);
+        const float* ptrs[2] = { buf.getReadPointer (0), buf.getReadPointer (1) };
+        m.process (ptrs, 2, buf.getNumSamples());
+        return m.getTruePeakDb();
+    }
+}
+
+static void testLimiter()
+{
+    std::cout << "[Limiter]\n";
+    const double sr = 48000.0;
+    const int N = (int) sr; // 1 second
+    const int block = 512;
+    const float ceilingDb = -1.0f;
+
+    // Hot input: 1 kHz sine at +3.5 dBFS, well over the ceiling.
+    {
+        Limiter lim;
+        lim.prepare (sr, 2, block);
+        lim.setCeilingDb (ceilingDb);
+        lim.setReleaseMs (100.0f);
+
+        auto sine = makeSine (1000.0, sr, N, 1.5f);
+        juce::AudioBuffer<float> buf (2, N);
+        for (int c = 0; c < 2; ++c) buf.copyFrom (c, 0, sine[(size_t) c].data(), N);
+
+        runLimiter (lim, buf, block);
+
+        const double tp = outputTruePeakDb (buf, sr);
+        check (tp <= ceilingDb + 0.2, "hot signal: output true peak <= ceiling");
+        check (tp > ceilingDb - 2.0, "hot signal: driven up near the ceiling");
+        check (lim.getGainReductionDb() < -1.0f, "hot signal: gain reduction applied");
+    }
+
+    // A signal already below the ceiling must pass essentially untouched.
+    {
+        Limiter lim;
+        lim.prepare (sr, 2, block);
+        lim.setCeilingDb (ceilingDb);
+
+        auto quiet = makeSine (1000.0, sr, N, 0.1f); // -20 dBFS
+        juce::AudioBuffer<float> buf (2, N);
+        for (int c = 0; c < 2; ++c) buf.copyFrom (c, 0, quiet[(size_t) c].data(), N);
+
+        runLimiter (lim, buf, block);
+        check (lim.getGainReductionDb() > -0.1f, "quiet signal: no limiting");
+    }
+
+    // Inter-sample-peak torture: tone at fs/4 phase-shifted so sample peaks sit
+    // at -3 dBFS but the true peak is full scale. A true-peak limiter must still
+    // hold the OUTPUT true peak at the ceiling.
+    {
+        Limiter lim;
+        lim.prepare (sr, 2, block);
+        lim.setCeilingDb (ceilingDb);
+
+        auto isp = makeSine (sr / 4.0, sr, N, 1.0f, 3.14159265358979323846 / 4.0);
+        juce::AudioBuffer<float> buf (2, N);
+        for (int c = 0; c < 2; ++c) buf.copyFrom (c, 0, isp[(size_t) c].data(), N);
+
+        runLimiter (lim, buf, block);
+        const double tp = outputTruePeakDb (buf, sr);
+        check (tp <= ceilingDb + 0.3, "inter-sample peaks: output true peak <= ceiling");
+    }
+}
+
+//==============================================================================
 int main()
 {
     std::cout << "rare-steak test harness\n=======================\n";
 
     testLoudness();
     testSpectrum();
+    testLimiter();
 
     std::cout << "=======================\n"
               << (failures == 0 ? "ALL PASSED" : "FAILED")

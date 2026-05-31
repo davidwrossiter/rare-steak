@@ -1,28 +1,50 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "params/Parameters.h"
 
 //==============================================================================
 RareSteakAudioProcessor::RareSteakAudioProcessor()
     : AudioProcessor (BusesProperties()
         .withInput  ("Input",  juce::AudioChannelSet::stereo(), true)
         .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
-      apvts (*this, nullptr, "PARAMETERS", createParameterLayout())
+      apvts (*this, nullptr, "PARAMETERS", createParameterLayout()),
+      maximizer (apvts)
 {
+    // Build the chain in signal order. The maximizer is always last.
+    chain = { &maximizer };
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout
 RareSteakAudioProcessor::createParameterLayout()
 {
-    juce::AudioProcessorValueTreeState::ParameterLayout layout;
-    // Parameters are added as modules land in later phases. The empty tree is a
-    // valid, serialisable state, which keeps preset save/restore working today.
-    return layout;
+    return params::createLayout();
 }
 
 //==============================================================================
 void RareSteakAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
-    analyzer.prepare (sampleRate, getTotalNumInputChannels(), samplesPerBlock);
+    const int numChannels = juce::jmax (1, getTotalNumOutputChannels());
+
+    const juce::dsp::ProcessSpec spec {
+        sampleRate, (juce::uint32) samplesPerBlock, (juce::uint32) numChannels
+    };
+
+    int latency = 0;
+    for (auto* m : chain)
+    {
+        m->prepare (spec);
+        latency += m->getLatencySamples();
+    }
+    setLatencySamples (latency);
+
+    // Latency-matched bypass: delay the dry signal by the same amount so a host
+    // bypass doesn't shift our audio in time.
+    bypassDelay.prepare (spec);
+    bypassDelay.setMaximumDelayInSamples (juce::jmax (1, latency));
+    bypassDelay.setDelay ((float) latency);
+    bypassDelay.reset();
+
+    analyzer.prepare (sampleRate, numChannels, samplesPerBlock);
 }
 
 void RareSteakAudioProcessor::releaseResources()
@@ -48,13 +70,34 @@ void RareSteakAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
 {
     juce::ScopedNoDenormals noDenormals;
 
-    // Transparent pass-through for now. Defensive clear of any output channels
-    // that have no corresponding input (e.g. odd host bus configurations).
+    // Defensive clear of any output channels that have no corresponding input
+    // (e.g. odd host bus configurations).
     for (int ch = getTotalNumInputChannels(); ch < getTotalNumOutputChannels(); ++ch)
         buffer.clear (ch, 0, buffer.getNumSamples());
 
-    // Feed the metering path. Lock-free; the heavy lifting happens off-thread.
+    // Run the mastering chain in order.
+    for (auto* m : chain)
+        m->process (buffer);
+
+    // Feed the metering path with the processed output. Lock-free; the heavy
+    // lifting happens off-thread.
     analyzer.pushAudio (buffer);
+}
+
+void RareSteakAudioProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer,
+                                                    juce::MidiBuffer&)
+{
+    juce::ScopedNoDenormals noDenormals;
+
+    for (int ch = getTotalNumInputChannels(); ch < getTotalNumOutputChannels(); ++ch)
+        buffer.clear (ch, 0, buffer.getNumSamples());
+
+    if (getLatencySamples() <= 0)
+        return;
+
+    juce::dsp::AudioBlock<float> block (buffer);
+    juce::dsp::ProcessContextReplacing<float> context (block);
+    bypassDelay.process (context);
 }
 
 //==============================================================================
