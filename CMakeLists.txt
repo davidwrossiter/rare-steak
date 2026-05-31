@@ -88,7 +88,7 @@ target_compile_definitions(RareSteak PUBLIC
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0
-    JUCE_DISPLAY_SPLASH_SCREEN=0      # permitted for GPLv3 builds
+    JUCE_DISPLAY_SPLASH_SCREEN=0      # permitted under JUCE's GPL or commercial terms
     JUCE_REPORT_APP_USAGE=0)
 
 target_link_libraries(RareSteak
