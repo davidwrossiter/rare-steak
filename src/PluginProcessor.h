@@ -3,6 +3,8 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_dsp/juce_dsp.h>
 
+#include "analysis/Analyzer.h"
+
 //==============================================================================
 /** rare-steak — intelligent hip-hop mastering.
 
@@ -19,7 +21,7 @@ public:
 
     //==========================================================================
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
-    void releaseResources() override {}
+    void releaseResources() override;
     bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
 
@@ -47,11 +49,13 @@ public:
 
     //==========================================================================
     juce::AudioProcessorValueTreeState& getValueTreeState() noexcept { return apvts; }
+    Analyzer& getAnalyzer() noexcept { return analyzer; }
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 
     juce::AudioProcessorValueTreeState apvts;
+    Analyzer analyzer;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (RareSteakAudioProcessor)
 };

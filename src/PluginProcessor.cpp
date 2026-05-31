@@ -20,9 +20,14 @@ RareSteakAudioProcessor::createParameterLayout()
 }
 
 //==============================================================================
-void RareSteakAudioProcessor::prepareToPlay (double /*sampleRate*/, int /*samplesPerBlock*/)
+void RareSteakAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
-    // Nothing to prepare yet — modules will set up their DSP here.
+    analyzer.prepare (sampleRate, getTotalNumInputChannels(), samplesPerBlock);
+}
+
+void RareSteakAudioProcessor::releaseResources()
+{
+    analyzer.stop();
 }
 
 bool RareSteakAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -43,10 +48,13 @@ void RareSteakAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
 {
     juce::ScopedNoDenormals noDenormals;
 
-    // Phase 0: transparent pass-through. Defensive clear of any output channels
+    // Transparent pass-through for now. Defensive clear of any output channels
     // that have no corresponding input (e.g. odd host bus configurations).
     for (int ch = getTotalNumInputChannels(); ch < getTotalNumOutputChannels(); ++ch)
         buffer.clear (ch, 0, buffer.getNumSamples());
+
+    // Feed the metering path. Lock-free; the heavy lifting happens off-thread.
+    analyzer.pushAudio (buffer);
 }
 
 //==============================================================================

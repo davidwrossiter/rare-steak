@@ -10,6 +10,9 @@ set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Minimum macOS version")
 option(RARESTEAK_BUILD_CLAP  "Build the CLAP format via clap-juce-extensions" ON)
 option(RARESTEAK_BUILD_TESTS "Build the offline DSP test harness"             ON)
 
+# Build dependencies (libebur128) as static libs linked into the plugin.
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+
 # Keep fetched deps outside the build tree so cleaning build/ never re-downloads
 # the (large) JUCE checkout. This directory is git-ignored.
 set(FETCHCONTENT_BASE_DIR "${CMAKE_SOURCE_DIR}/.deps" CACHE PATH "")
@@ -24,6 +27,17 @@ FetchContent_Declare(JUCE
     GIT_PROGRESS   TRUE)
 FetchContent_MakeAvailable(JUCE)
 
+# --- libebur128 (BS.1770 loudness + true peak) -------------------------------
+# v1.2.6 ships an ancient cmake_minimum_required that CMake 4.x refuses. This is
+# the documented escape hatch; scoped here so it only affects this dependency.
+set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
+FetchContent_Declare(libebur128
+    GIT_REPOSITORY https://github.com/jiixyj/libebur128.git
+    GIT_TAG        v1.2.6
+    GIT_SHALLOW    TRUE)
+FetchContent_MakeAvailable(libebur128)
+unset(CMAKE_POLICY_VERSION_MINIMUM)
+
 # --- clap-juce-extensions (optional) -----------------------------------------
 if(RARESTEAK_BUILD_CLAP)
     FetchContent_Declare(clap-juce-extensions
@@ -32,6 +46,12 @@ if(RARESTEAK_BUILD_CLAP)
         GIT_PROGRESS   TRUE)
     FetchContent_MakeAvailable(clap-juce-extensions)
 endif()
+
+# --- Shared DSP / analysis sources (used by the plugin and the test harness) -
+set(RARESTEAK_DSP_SOURCES
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/analysis/LoudnessMeter.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/analysis/SpectrumAnalyzer.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/analysis/Analyzer.cpp)
 
 # --- The plugin --------------------------------------------------------------
 juce_add_plugin(RareSteak
@@ -53,7 +73,10 @@ juce_add_plugin(RareSteak
 
 target_sources(RareSteak PRIVATE
     src/PluginProcessor.cpp
-    src/PluginEditor.cpp)
+    src/PluginEditor.cpp
+    ${RARESTEAK_DSP_SOURCES})
+
+target_include_directories(RareSteak PRIVATE src ${libebur128_SOURCE_DIR}/ebur128)
 
 target_compile_definitions(RareSteak PUBLIC
     JUCE_WEB_BROWSER=0
@@ -66,6 +89,7 @@ target_link_libraries(RareSteak
     PRIVATE
         juce::juce_audio_utils
         juce::juce_dsp
+        ebur128
     PUBLIC
         juce::juce_recommended_config_flags
         juce::juce_recommended_lto_flags
@@ -75,4 +99,30 @@ if(RARESTEAK_BUILD_CLAP)
     clap_juce_extensions_plugin(TARGET RareSteak
         CLAP_ID       "com.rare-steak.rare-steak"
         CLAP_FEATURES audio-effect mastering mixing)
+endif()
+
+# --- Offline test harness ----------------------------------------------------
+if(RARESTEAK_BUILD_TESTS)
+    juce_add_console_app(RareSteakTests PRODUCT_NAME "rare-steak-tests")
+
+    target_sources(RareSteakTests PRIVATE
+        tests/main.cpp
+        src/analysis/LoudnessMeter.cpp
+        src/analysis/SpectrumAnalyzer.cpp)
+
+    target_include_directories(RareSteakTests PRIVATE src ${libebur128_SOURCE_DIR}/ebur128)
+
+    target_compile_definitions(RareSteakTests PRIVATE
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0
+        JUCE_STANDALONE_APPLICATION=1)
+
+    target_link_libraries(RareSteakTests
+        PRIVATE
+            juce::juce_dsp
+            juce::juce_audio_basics
+            ebur128
+        PUBLIC
+            juce::juce_recommended_config_flags
+            juce::juce_recommended_warning_flags)
 endif()
