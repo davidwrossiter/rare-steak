@@ -29,6 +29,7 @@ public:
 private:
     juce::AudioProcessorValueTreeState& apvts;
 
+    std::atomic<float>* bypass  = nullptr;
     std::atomic<float>* xoverLo = nullptr;
     std::atomic<float>* xoverHi = nullptr;
 

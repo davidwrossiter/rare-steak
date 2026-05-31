@@ -2,6 +2,7 @@
 
 Equalizer::Equalizer (juce::AudioProcessorValueTreeState& state) : apvts (state)
 {
+    bypass  = apvts.getRawParameterValue (params::eqBypass);
     hpfFreq = apvts.getRawParameterValue (params::eqHpfFreq);
     hpfOn   = apvts.getRawParameterValue (params::eqHpfOn);
     lsFreq  = apvts.getRawParameterValue (params::eqLsFreq);
@@ -34,6 +35,9 @@ void Equalizer::reset()
 
 void Equalizer::process (juce::AudioBuffer<float>& buffer)
 {
+    if (bypass->load() > 0.5f)
+        return;
+
     const int nCh = juce::jmin (buffer.getNumChannels(), Biquad::maxChannels);
 
     if (hpfOn->load() > 0.5f)

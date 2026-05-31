@@ -21,8 +21,9 @@ class Saturator final : public Module
 public:
     explicit Saturator (juce::AudioProcessorValueTreeState& state) : apvts (state)
     {
-        drive = apvts.getRawParameterValue (params::satDrive);
-        mix   = apvts.getRawParameterValue (params::satMix);
+        bypass = apvts.getRawParameterValue (params::satBypass);
+        drive  = apvts.getRawParameterValue (params::satDrive);
+        mix    = apvts.getRawParameterValue (params::satMix);
     }
 
     void prepare (const juce::dsp::ProcessSpec&) override {}
@@ -30,6 +31,9 @@ public:
 
     void process (juce::AudioBuffer<float>& buffer) override
     {
+        if (bypass->load() > 0.5f)
+            return;
+
         const float driveDb = drive->load();
         if (driveDb < 0.01f)
             return; // bypass — exactly transparent
@@ -56,6 +60,7 @@ public:
 
 private:
     juce::AudioProcessorValueTreeState& apvts;
-    std::atomic<float>* drive = nullptr;
-    std::atomic<float>* mix   = nullptr;
+    std::atomic<float>* bypass = nullptr;
+    std::atomic<float>* drive  = nullptr;
+    std::atomic<float>* mix    = nullptr;
 };

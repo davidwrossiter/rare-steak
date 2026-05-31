@@ -19,6 +19,7 @@ class Imager final : public Module
 public:
     explicit Imager (juce::AudioProcessorValueTreeState& state) : apvts (state)
     {
+        bypass   = apvts.getRawParameterValue (params::imgBypass);
         width    = apvts.getRawParameterValue (params::imgWidth);
         monoFreq = apvts.getRawParameterValue (params::imgMonoFreq);
     }
@@ -33,7 +34,7 @@ public:
 
     void process (juce::AudioBuffer<float>& buffer) override
     {
-        if (buffer.getNumChannels() < 2)
+        if (bypass->load() > 0.5f || buffer.getNumChannels() < 2)
             return;
 
         const float w  = juce::jlimit (0.0f, 2.0f, width->load() * 0.01f);
@@ -64,6 +65,7 @@ public:
 
 private:
     juce::AudioProcessorValueTreeState& apvts;
+    std::atomic<float>* bypass   = nullptr;
     std::atomic<float>* width    = nullptr;
     std::atomic<float>* monoFreq = nullptr;
 

@@ -2,6 +2,7 @@
 
 MultibandDynamics::MultibandDynamics (juce::AudioProcessorValueTreeState& state) : apvts (state)
 {
+    bypass  = apvts.getRawParameterValue (params::dynBypass);
     xoverLo = apvts.getRawParameterValue (params::dynXoverLo);
     xoverHi = apvts.getRawParameterValue (params::dynXoverHi);
 
@@ -40,6 +41,9 @@ void MultibandDynamics::reset()
 
 void MultibandDynamics::process (juce::AudioBuffer<float>& buffer)
 {
+    if (bypass->load() > 0.5f)
+        return;
+
     const int n  = buffer.getNumSamples();
     const int ch = juce::jmin (buffer.getNumChannels(), numChannels);
 

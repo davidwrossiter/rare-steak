@@ -2,6 +2,7 @@
 build/
 build-*/
 cmake-build-*/
+*.log
 
 # Fetched dependencies (JUCE, clap-juce-extensions, libebur128)
 .deps/

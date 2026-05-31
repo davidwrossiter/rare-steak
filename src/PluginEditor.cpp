@@ -14,7 +14,6 @@ namespace
     const juce::Colour kPanel      { 0xff1e1a17 };
     const juce::Colour kGrid       { 0x22ffffff };
 
-    constexpr float kDisplayRangeDb = 72.0f;
     constexpr int   kHeaderH = 44, kStatusH = 18, kToolbarH = 30, kMetersHeight = 70, kControlsHeight = 116;
 }
 
@@ -51,6 +50,11 @@ RareSteakAudioProcessorEditor::RareSteakAudioProcessorEditor (RareSteakAudioProc
     statusLabel.setFont (juce::FontOptions (12.0f));
     addAndMakeVisible (statusLabel);
 
+    setupBypass (eqBypassBtn,  params::eqBypass,  eqBypassAtt);
+    setupBypass (dynBypassBtn, params::dynBypass, dynBypassAtt);
+    setupBypass (satBypassBtn, params::satBypass, satBypassAtt);
+    setupBypass (imgBypassBtn, params::imgBypass, imgBypassAtt);
+
     setupKnob (inputGainKnob, inputGainLabel, "INPUT GAIN", params::maxInputGain, inputGainAtt);
     setupKnob (ceilingKnob,   ceilingLabel,   "CEILING",    params::maxCeiling,   ceilingAtt);
     setupKnob (clipDriveKnob, clipDriveLabel, "CLIP DRIVE", params::maxClipDrive, clipDriveAtt);
@@ -83,6 +87,26 @@ void RareSteakAudioProcessorEditor::setupKnob (juce::Slider& s, juce::Label& l,
     addAndMakeVisible (l);
 
     att = std::make_unique<SliderAttachment> (processorRef.getValueTreeState(), paramID, s);
+}
+
+void RareSteakAudioProcessorEditor::setupBypass (juce::TextButton& b, const char* paramID,
+                                                 std::unique_ptr<ButtonAttachment>& att)
+{
+    b.setClickingTogglesState (true);
+    b.setColour (juce::TextButton::buttonColourId,   kAccent);                 // active (lit)
+    b.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff3a3430)); // bypassed (dim)
+    b.setColour (juce::TextButton::textColourOffId,  juce::Colours::black);
+    b.setColour (juce::TextButton::textColourOnId,   juce::Colours::white.withAlpha (0.5f));
+    addAndMakeVisible (b);
+    att = std::make_unique<ButtonAttachment> (processorRef.getValueTreeState(), paramID, b);
+}
+
+const TargetProfile& RareSteakAudioProcessorEditor::currentTargetProfile() const
+{
+    const int sel = targetBox.getSelectedId();
+    if (sel == referenceItemId && hasReference) return referenceProfile;
+    if (sel == 2)                               return targets::hipHopLoud;
+    return targets::hipHopStreaming;
 }
 
 //==============================================================================
@@ -279,22 +303,54 @@ void RareSteakAudioProcessorEditor::drawSpectrum (juce::Graphics& g, juce::Recta
                     (int) x + 2, (int) area.getBottom() - 14, 30, 12, juce::Justification::left);
     }
 
+    // Align everything to ~1 kHz so the view compares tonal *shape*, not level.
+    constexpr float displayTop = 18.0f, displayBottom = -54.0f;
+    auto dbToY = [area] (float relDb)
+    {
+        const float t = juce::jlimit (0.0f, 1.0f, (relDb - displayBottom) / (displayTop - displayBottom));
+        return area.getBottom() - t * area.getHeight();
+    };
+
+    // 0 dB (1 kHz reference) line.
+    g.setColour (kGrid);
+    g.drawHorizontalLine ((int) dbToY (0.0f), area.getX(), area.getRight());
+
+    // Faint target tonal-balance overlay — what MASTER aims for.
+    {
+        const auto& profile = currentTargetProfile();
+        juce::Path target;
+        bool startedT = false;
+        for (double f = 20.0; f <= 20000.0; f *= 1.04)
+        {
+            const float x = freqToX (f);
+            const float y = dbToY (profile.targetDbAt ((float) f));
+            if (! startedT) { target.startNewSubPath (x, y); startedT = true; }
+            else             target.lineTo (x, y);
+        }
+        g.setColour (juce::Colours::white.withAlpha (0.30f));
+        g.strokePath (target, juce::PathStrokeType (1.4f));
+    }
+
     if (! latest.hasSpectrum)
         return;
 
-    float maxDb = -200.0f;
-    for (float v : latest.spectrumDb) maxDb = juce::jmax (maxDb, v);
-
-    auto dbToY = [area] (float normDb)
+    const int numBins = (int) latest.spectrumDb.size();
+    const int fftSize = numBins * 2;
+    auto binDbAvg = [&] (float fLo, float fHi)
     {
-        const float t = juce::jlimit (0.0f, 1.0f, (normDb + kDisplayRangeDb) / kDisplayRangeDb);
-        return area.getBottom() - t * area.getHeight();
+        int bLo = juce::jlimit (1, numBins - 1, (int) std::round ((double) fLo * fftSize / sr));
+        int bHi = juce::jlimit (1, numBins - 1, (int) std::round ((double) fHi * fftSize / sr));
+        if (bHi < bLo) bHi = bLo;
+        double s = 0.0;
+        for (int b = bLo; b <= bHi; ++b) s += latest.spectrumDb[(size_t) b];
+        return (float) (s / (bHi - bLo + 1));
     };
+    const float measuredRef = binDbAvg (900.0f, 1100.0f);
 
     juce::Path curve;
     bool started = false;
     float lastX = -1.0e9f;
-    for (int b = 1; b < (int) latest.spectrumDb.size(); ++b)
+    for (int b = 1; b < numBins; ++b)
     {
         const double f = SpectrumAnalyzer::binToFrequency (b, sr);
         if (f < 20.0) continue;
@@ -304,7 +360,7 @@ void RareSteakAudioProcessorEditor::drawSpectrum (juce::Graphics& g, juce::Recta
         if (started && x - lastX < 1.0f) continue;
         lastX = x;
 
-        const float y = dbToY (latest.spectrumDb[(size_t) b] - maxDb);
+        const float y = dbToY (latest.spectrumDb[(size_t) b] - measuredRef);
         if (! started) { curve.startNewSubPath (x, y); started = true; }
         else            curve.lineTo (x, y);
     }
@@ -367,6 +423,12 @@ void RareSteakAudioProcessorEditor::resized()
     savePresetButton.setBounds (tb.removeFromRight (66).reduced (0, 2));
     tb.removeFromRight (6);
     loadRefButton.setBounds (tb.removeFromRight (96).reduced (0, 2));
+
+    for (auto* b : { &eqBypassBtn, &dynBypassBtn, &satBypassBtn, &imgBypassBtn })
+    {
+        b->setBounds (tb.removeFromLeft (48).reduced (0, 2));
+        tb.removeFromLeft (4);
+    }
 
     auto controls = L.controls.reduced (8);
     const int knobW = controls.getWidth() / 3;

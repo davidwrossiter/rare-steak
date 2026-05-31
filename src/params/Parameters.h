@@ -23,6 +23,18 @@ namespace params
         return { -15.0f, 15.0f, 0.01f };
     }
 
+    // Per-module bypass toggles (false = active). The Assistant leaves these on.
+    inline constexpr const char* eqBypass  = "eq_bypass";
+    inline constexpr const char* dynBypass = "dyn_bypass";
+    inline constexpr const char* satBypass = "sat_bypass";
+    inline constexpr const char* imgBypass = "img_bypass";
+
+    inline void addBypass (juce::AudioProcessorValueTreeState::ParameterLayout& layout,
+                           const char* id, const juce::String& name)
+    {
+        layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { id, 1 }, name, false));
+    }
+
     // --- Equalizer ----------------------------------------------------------
     inline constexpr const char* eqHpfFreq = "eq_hpf_freq";
     inline constexpr const char* eqHpfOn   = "eq_hpf_on";
@@ -43,6 +55,8 @@ namespace params
         using Bool  = juce::AudioParameterBool;
         auto hz = juce::AudioParameterFloatAttributes().withLabel ("Hz");
         auto db = juce::AudioParameterFloatAttributes().withLabel ("dB");
+
+        addBypass (layout, eqBypass, "EQ Bypass");
 
         layout.add (std::make_unique<Float> (juce::ParameterID { eqHpfFreq, 1 }, "HPF Freq",
             freqRange (20.0f, 400.0f), 30.0f, hz));
@@ -89,6 +103,8 @@ namespace params
         auto db = juce::AudioParameterFloatAttributes().withLabel ("dB");
         auto ms = juce::AudioParameterFloatAttributes().withLabel ("ms");
 
+        addBypass (layout, dynBypass, "Dynamics Bypass");
+
         layout.add (std::make_unique<Float> (juce::ParameterID { dynXoverLo, 1 }, "Crossover Low",
             freqRange (40.0f, 500.0f), 150.0f, hz));
         layout.add (std::make_unique<Float> (juce::ParameterID { dynXoverHi, 1 }, "Crossover High",
@@ -120,6 +136,7 @@ namespace params
     inline void addSaturation (juce::AudioProcessorValueTreeState::ParameterLayout& layout)
     {
         using Float = juce::AudioParameterFloat;
+        addBypass (layout, satBypass, "Saturation Bypass");
         layout.add (std::make_unique<Float> (juce::ParameterID { satDrive, 1 }, "Sat Drive",
             juce::NormalisableRange<float> { 0.0f, 24.0f, 0.01f }, 0.0f,
             juce::AudioParameterFloatAttributes().withLabel ("dB")));
@@ -135,6 +152,7 @@ namespace params
     inline void addImager (juce::AudioProcessorValueTreeState::ParameterLayout& layout)
     {
         using Float = juce::AudioParameterFloat;
+        addBypass (layout, imgBypass, "Imager Bypass");
         layout.add (std::make_unique<Float> (juce::ParameterID { imgWidth, 1 }, "Width",
             juce::NormalisableRange<float> { 0.0f, 200.0f, 0.1f }, 100.0f,
             juce::AudioParameterFloatAttributes().withLabel ("%")));

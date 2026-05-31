@@ -24,6 +24,7 @@ public:
 
 private:
     using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
+    using ButtonAttachment = juce::AudioProcessorValueTreeState::ButtonAttachment;
 
     struct Layout
     {
@@ -41,6 +42,8 @@ private:
     void drawMeters   (juce::Graphics&, juce::Rectangle<float> area);
     void setupKnob (juce::Slider&, juce::Label&, const juce::String& name,
                     const char* paramID, std::unique_ptr<SliderAttachment>&);
+    void setupBypass (juce::TextButton&, const char* paramID, std::unique_ptr<ButtonAttachment>&);
+    const TargetProfile& currentTargetProfile() const;
 
     static juce::String formatLufs (float v);
 
@@ -64,6 +67,9 @@ private:
     static constexpr double captureSeconds = 6.0;
     static constexpr int timerHz = 30;
     static constexpr int referenceItemId = 3;
+
+    juce::TextButton eqBypassBtn { "EQ" }, dynBypassBtn { "DYN" }, satBypassBtn { "SAT" }, imgBypassBtn { "IMG" };
+    std::unique_ptr<ButtonAttachment> eqBypassAtt, dynBypassAtt, satBypassAtt, imgBypassAtt;
 
     juce::Slider inputGainKnob, ceilingKnob, clipDriveKnob;
     juce::Label  inputGainLabel, ceilingLabel, clipDriveLabel;

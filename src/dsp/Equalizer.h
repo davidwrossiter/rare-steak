@@ -28,6 +28,7 @@ public:
 private:
     juce::AudioProcessorValueTreeState& apvts;
 
+    std::atomic<float>* bypass  = nullptr;
     std::atomic<float>* hpfFreq = nullptr;
     std::atomic<float>* hpfOn   = nullptr;
     std::atomic<float>* lsFreq  = nullptr;
