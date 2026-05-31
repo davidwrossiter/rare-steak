@@ -53,7 +53,8 @@ set(RARESTEAK_DSP_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/analysis/SpectrumAnalyzer.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/analysis/Analyzer.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/dsp/Limiter.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/dsp/Maximizer.cpp)
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/dsp/Maximizer.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/dsp/Equalizer.cpp)
 
 # --- The plugin --------------------------------------------------------------
 juce_add_plugin(RareSteak

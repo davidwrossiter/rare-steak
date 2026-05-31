@@ -7,6 +7,7 @@
 #include "analysis/LoudnessMeter.h"
 #include "analysis/SpectrumAnalyzer.h"
 #include "dsp/Limiter.h"
+#include "dsp/Biquad.h"
 
 #include <juce_audio_basics/juce_audio_basics.h>
 
@@ -230,6 +231,53 @@ static void testLimiter()
 }
 
 //==============================================================================
+namespace
+{
+    // Steady-state gain (dB) the biquad applies to a sine at `freq`.
+    double biquadGainDb (Biquad& bq, double freq, double sr)
+    {
+        const int N = (int) sr; // 1 s
+        juce::AudioBuffer<float> buf (1, N);
+        for (int n = 0; n < N; ++n)
+            buf.setSample (0, n, (float) std::sin (2.0 * pi * freq * n / sr));
+
+        auto rmsSecondHalf = [N] (const float* p)
+        {
+            double s = 0.0; const int h = N / 2;
+            for (int n = h; n < N; ++n) s += (double) p[n] * p[n];
+            return std::sqrt (s / (N - h));
+        };
+
+        std::vector<float> input (buf.getReadPointer (0), buf.getReadPointer (0) + N);
+        bq.processBlock (buf, 1);
+        const double g = rmsSecondHalf (buf.getReadPointer (0)) / rmsSecondHalf (input.data());
+        return 20.0 * std::log10 (g);
+    }
+}
+
+static void testEq()
+{
+    std::cout << "[Biquad / EQ]\n";
+    const double sr = 48000.0;
+
+    { Biquad bq; bq.setPeak (sr, 1000.0, 1.0, 6.0);
+      checkNear (biquadGainDb (bq, 1000.0, sr), 6.0, 0.4, "peak +6 dB @1k applies +6 dB"); }
+
+    { Biquad bq; bq.setPeak (sr, 1000.0, 1.0, 0.0);
+      checkNear (biquadGainDb (bq, 1000.0, sr), 0.0, 0.05, "peak 0 dB is transparent"); }
+
+    { Biquad bq; bq.setPeak (sr, 1000.0, 1.0, 6.0);
+      check (biquadGainDb (bq, 8000.0, sr) < 1.0, "peak @1k leaves 8k mostly alone"); }
+
+    { Biquad bq; bq.setHighShelf (sr, 6000.0, 0.707, 6.0);
+      checkNear (biquadGainDb (bq, 16000.0, sr), 6.0, 0.6, "high shelf +6 dB lifts the top"); }
+
+    { Biquad bq; bq.setHighPass (sr, 1000.0, 0.707);
+      check (biquadGainDb (bq, 100.0, sr) < -20.0, "HPF @1k strongly attenuates 100 Hz");
+      check (biquadGainDb (bq, 10000.0, sr) > -1.0, "HPF @1k passes 10 kHz"); }
+}
+
+//==============================================================================
 int main()
 {
     std::cout << "rare-steak test harness\n=======================\n";
@@ -237,6 +285,7 @@ int main()
     testLoudness();
     testSpectrum();
     testLimiter();
+    testEq();
 
     std::cout << "=======================\n"
               << (failures == 0 ? "ALL PASSED" : "FAILED")

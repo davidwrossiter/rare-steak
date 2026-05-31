@@ -8,10 +8,11 @@ RareSteakAudioProcessor::RareSteakAudioProcessor()
         .withInput  ("Input",  juce::AudioChannelSet::stereo(), true)
         .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "PARAMETERS", createParameterLayout()),
+      equalizer (apvts),
       maximizer (apvts)
 {
     // Build the chain in signal order. The maximizer is always last.
-    chain = { &maximizer };
+    chain = { &equalizer, &maximizer };
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout

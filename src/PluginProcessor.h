@@ -7,6 +7,7 @@
 
 #include "analysis/Analyzer.h"
 #include "dsp/Module.h"
+#include "dsp/Equalizer.h"
 #include "dsp/Maximizer.h"
 
 //==============================================================================
@@ -63,7 +64,8 @@ private:
     juce::AudioProcessorValueTreeState apvts;
 
     // The mastering chain: a homogeneous, ordered list of modules. Later phases
-    // prepend EQ, dynamics, saturation, and imager ahead of the maximizer.
+    // insert dynamics, saturation, and imager between the EQ and the maximizer.
+    Equalizer equalizer;
     Maximizer maximizer;
     std::vector<Module*> chain;
 
