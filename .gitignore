@@ -1,0 +1,15 @@
+# Build output
+build/
+build-*/
+cmake-build-*/
+
+# Fetched dependencies (JUCE, clap-juce-extensions, libebur128)
+.deps/
+
+# IDE / OS / tooling
+.vscode/
+.idea/
+.cache/
+compile_commands.json
+*.user
+.DS_Store
