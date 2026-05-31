@@ -55,7 +55,8 @@ set(RARESTEAK_DSP_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/dsp/Limiter.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/dsp/Maximizer.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/dsp/Equalizer.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/dsp/MultibandDynamics.cpp)
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/dsp/MultibandDynamics.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/assistant/Assistant.cpp)
 
 # --- The plugin --------------------------------------------------------------
 juce_add_plugin(RareSteak
@@ -113,7 +114,8 @@ if(RARESTEAK_BUILD_TESTS)
         tests/main.cpp
         src/analysis/LoudnessMeter.cpp
         src/analysis/SpectrumAnalyzer.cpp
-        src/dsp/Limiter.cpp)
+        src/dsp/Limiter.cpp
+        src/assistant/Assistant.cpp)
 
     target_include_directories(RareSteakTests PRIVATE src ${libebur128_SOURCE_DIR}/ebur128)
 
@@ -126,6 +128,7 @@ if(RARESTEAK_BUILD_TESTS)
         PRIVATE
             juce::juce_dsp
             juce::juce_audio_basics
+            juce::juce_audio_processors
             ebur128
         PUBLIC
             juce::juce_recommended_config_flags

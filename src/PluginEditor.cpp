@@ -1,6 +1,8 @@
 #include "PluginEditor.h"
 
 #include "params/Parameters.h"
+#include "assistant/Assistant.h"
+#include "assistant/TargetProfile.h"
 
 #include <cmath>
 
@@ -11,9 +13,8 @@ namespace
     const juce::Colour kPanel      { 0xff1e1a17 };
     const juce::Colour kGrid       { 0x22ffffff };
 
-    constexpr float kDisplayRangeDb = 72.0f; // top-to-bottom span of the spectrum view
-    constexpr int   kControlsHeight = 116;
-    constexpr int   kMetersHeight   = 70;
+    constexpr float kDisplayRangeDb = 72.0f;
+    constexpr int   kHeaderH = 44, kStatusH = 18, kMetersHeight = 70, kControlsHeight = 116;
 }
 
 //==============================================================================
@@ -22,12 +23,28 @@ RareSteakAudioProcessorEditor::RareSteakAudioProcessorEditor (RareSteakAudioProc
 {
     latest.spectrumDb.assign ((size_t) SpectrumAnalyzer::numBins, -120.0f);
 
+    targetBox.addItem ("Streaming  -14 LUFS", 1);
+    targetBox.addItem ("Loud  -8 LUFS", 2);
+    targetBox.setSelectedId (1, juce::dontSendNotification);
+    targetBox.setColour (juce::ComboBox::backgroundColourId, kPanel);
+    addAndMakeVisible (targetBox);
+
+    masterButton.setColour (juce::TextButton::buttonColourId, kAccent);
+    masterButton.onClick = [this] { startCapture(); };
+    addAndMakeVisible (masterButton);
+
+    statusLabel.setText ("Ready - play your loudest section, then hit MASTER",
+                         juce::dontSendNotification);
+    statusLabel.setColour (juce::Label::textColourId, juce::Colours::white.withAlpha (0.55f));
+    statusLabel.setFont (juce::FontOptions (12.0f));
+    addAndMakeVisible (statusLabel);
+
     setupKnob (inputGainKnob, inputGainLabel, "INPUT GAIN", params::maxInputGain, inputGainAtt);
     setupKnob (ceilingKnob,   ceilingLabel,   "CEILING",    params::maxCeiling,   ceilingAtt);
     setupKnob (clipDriveKnob, clipDriveLabel, "CLIP DRIVE", params::maxClipDrive, clipDriveAtt);
 
-    setSize (720, 560);
-    startTimerHz (30);
+    setSize (720, 600);
+    startTimerHz (timerHz);
 }
 
 RareSteakAudioProcessorEditor::~RareSteakAudioProcessorEditor()
@@ -56,39 +73,89 @@ void RareSteakAudioProcessorEditor::setupKnob (juce::Slider& s, juce::Label& l,
     att = std::make_unique<SliderAttachment> (processorRef.getValueTreeState(), paramID, s);
 }
 
+//==============================================================================
+void RareSteakAudioProcessorEditor::startCapture()
+{
+    if (capturing)
+        return;
+
+    capturing = true;
+    captureFramesRemaining = (int) (captureSeconds * timerHz);
+    processorRef.getAnalyzer().resetMeasurement();
+    processorRef.setCaptureInput (true);
+    masterButton.setEnabled (false);
+    statusLabel.setText ("Listening to the source...", juce::dontSendNotification);
+}
+
+void RareSteakAudioProcessorEditor::finishCapture()
+{
+    const auto results = processorRef.getAnalyzer().getResults();
+    const auto& profile = targetBox.getSelectedId() == 2 ? targets::hipHopLoud
+                                                          : targets::hipHopStreaming;
+
+    const auto settings = assistant::compute (results, profile);
+    assistant::apply (settings, processorRef.getValueTreeState());
+
+    processorRef.setCaptureInput (false);
+    capturing = false;
+    masterButton.setEnabled (true);
+    statusLabel.setText (juce::String ("Mastered toward ") + profile.name
+                             + " - refine the chain to taste",
+                         juce::dontSendNotification);
+}
+
 void RareSteakAudioProcessorEditor::timerCallback()
 {
     latest = processorRef.getAnalyzer().getResults();
+
+    if (capturing)
+    {
+        if (--captureFramesRemaining <= 0)
+        {
+            finishCapture();
+        }
+        else
+        {
+            const int secs = (int) std::ceil (captureFramesRemaining / (double) timerHz);
+            statusLabel.setText ("Listening to the source... " + juce::String (secs) + "s",
+                                 juce::dontSendNotification);
+        }
+    }
+
     repaint();
 }
 
 //==============================================================================
+RareSteakAudioProcessorEditor::Layout RareSteakAudioProcessorEditor::computeLayout() const
+{
+    auto b = getLocalBounds().reduced (16);
+    Layout L;
+    L.header = b.removeFromTop (kHeaderH);
+    b.removeFromTop (4);
+    L.status = b.removeFromTop (kStatusH);
+    b.removeFromTop (10);
+    L.controls = b.removeFromBottom (kControlsHeight);
+    b.removeFromBottom (10);
+    L.meters = b.removeFromBottom (kMetersHeight);
+    b.removeFromBottom (10);
+    L.spectrum = b;
+    return L;
+}
+
 void RareSteakAudioProcessorEditor::paint (juce::Graphics& g)
 {
     g.fillAll (kBackground);
+    const auto L = computeLayout();
 
-    auto bounds = getLocalBounds().reduced (16);
-
-    auto header = bounds.removeFromTop (40);
     g.setColour (kAccent);
     g.setFont (juce::FontOptions (24.0f, juce::Font::bold));
-    g.drawText ("rare-steak", header, juce::Justification::topLeft);
-    g.setColour (juce::Colours::white.withAlpha (0.4f));
-    g.setFont (juce::FontOptions (12.0f));
-    g.drawText ("metering + maximizer", header, juce::Justification::topRight);
+    g.drawText ("rare-steak", L.header, juce::Justification::centredLeft);
 
-    bounds.removeFromTop (8);
-
-    auto controlsArea = bounds.removeFromBottom (kControlsHeight);
-    bounds.removeFromBottom (10);
-    auto meterArea = bounds.removeFromBottom (kMetersHeight);
-    bounds.removeFromBottom (10);
-
-    drawSpectrum (g, bounds.toFloat());
-    drawMeters   (g, meterArea.toFloat());
+    drawSpectrum (g, L.spectrum.toFloat());
+    drawMeters   (g, L.meters.toFloat());
 
     g.setColour (kPanel);
-    g.fillRoundedRectangle (controlsArea.toFloat(), 4.0f);
+    g.fillRoundedRectangle (L.controls.toFloat(), 4.0f);
 }
 
 void RareSteakAudioProcessorEditor::drawSpectrum (juce::Graphics& g, juce::Rectangle<float> area)
@@ -189,16 +256,22 @@ juce::String RareSteakAudioProcessorEditor::formatLufs (float v)
 
 void RareSteakAudioProcessorEditor::resized()
 {
-    auto bounds = getLocalBounds().reduced (16);
-    auto controls = bounds.removeFromBottom (kControlsHeight).reduced (8);
+    const auto L = computeLayout();
 
+    auto header = L.header;
+    masterButton.setBounds (header.removeFromRight (110).reduced (0, 6));
+    header.removeFromRight (8);
+    targetBox.setBounds (header.removeFromRight (180).reduced (0, 8));
+
+    statusLabel.setBounds (L.status);
+
+    auto controls = L.controls.reduced (8);
     const int knobW = controls.getWidth() / 3;
     auto place = [] (juce::Slider& s, juce::Label& l, juce::Rectangle<int> r)
     {
         l.setBounds (r.removeFromTop (16));
         s.setBounds (r);
     };
-
     place (inputGainKnob, inputGainLabel, controls.removeFromLeft (knobW).reduced (8));
     place (ceilingKnob,   ceilingLabel,   controls.removeFromLeft (knobW).reduced (8));
     place (clipDriveKnob, clipDriveLabel, controls.removeFromLeft (knobW).reduced (8));

@@ -1,5 +1,7 @@
 #include "Analyzer.h"
 
+#include <cmath>
+
 Analyzer::Analyzer() : juce::Thread ("rare-steak-analyzer") {}
 
 Analyzer::~Analyzer() { stop(); }
@@ -71,6 +73,9 @@ void Analyzer::run()
         {
             loudness.reset();
             spectrum.reset();
+            accSumSq = accMidSq = accSideSq = 0.0;
+            accPeak = 0.0f;
+            accCount = 0;
         }
 
         drainAndProcess();
@@ -104,6 +109,26 @@ void Analyzer::drainAndProcess()
         loudness.process (ptrs, chans, got);
         spectrum.process (ptrs, chans, got);
 
+        // Accumulate crest factor / stereo width over the measurement window.
+        for (int i = 0; i < got; ++i)
+        {
+            for (int c = 0; c < chans; ++c)
+            {
+                const float x = ptrs[c][i];
+                accSumSq += (double) x * x;
+                accPeak = juce::jmax (accPeak, std::abs (x));
+            }
+
+            if (chans >= 2)
+            {
+                const float mid  = 0.5f * (ptrs[0][i] + ptrs[1][i]);
+                const float side = 0.5f * (ptrs[0][i] - ptrs[1][i]);
+                accMidSq  += (double) mid * mid;
+                accSideSq += (double) side * side;
+            }
+        }
+        accCount += (juce::int64) got * chans;
+
         fifo.finishedRead (got);
         available -= got;
     }
@@ -115,11 +140,19 @@ void Analyzer::drainAndProcess()
     const float tp = (float) loudness.getTruePeakDb();
     const bool  hasSpec = spectrum.hasData();
 
+    const double rms = accCount > 0 ? std::sqrt (accSumSq / (double) accCount) : 0.0;
+    const float crest = (rms > 1.0e-9 && accPeak > 0.0f)
+                      ? (float) (20.0 * std::log10 ((double) accPeak / rms)) : 0.0f;
+    const float width = accMidSq > 1.0e-12
+                      ? (float) std::sqrt (accSideSq / accMidSq) : 0.0f;
+
     const juce::ScopedLock sl (resultsLock);
     results.momentaryLufs  = m;
     results.shortTermLufs  = s;
     results.integratedLufs = i;
     results.truePeakDb     = tp;
+    results.crestFactorDb  = crest;
+    results.widthRatio     = width;
     results.hasSpectrum    = hasSpec;
     if (hasSpec)
         spectrum.copyMagnitudesDb (results.spectrumDb);

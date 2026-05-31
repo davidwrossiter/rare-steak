@@ -18,6 +18,8 @@ struct AnalysisResults
     float shortTermLufs  = LoudnessMeter::silenceLufs;
     float integratedLufs = LoudnessMeter::silenceLufs;
     float truePeakDb     = -120.0f;
+    float crestFactorDb  = 0.0f;   // sample peak / RMS over the measurement window
+    float widthRatio     = 0.0f;   // side RMS / mid RMS (0 = mono)
     bool  hasSpectrum    = false;
     double sampleRate    = 0.0;
     std::vector<float> spectrumDb; // SpectrumAnalyzer::numBins entries
@@ -66,6 +68,11 @@ private:
 
     LoudnessMeter loudness;
     SpectrumAnalyzer spectrum;
+
+    // Accumulators for crest factor / stereo width, cleared on resetMeasurement().
+    double accSumSq = 0.0, accMidSq = 0.0, accSideSq = 0.0;
+    float  accPeak = 0.0f;
+    juce::int64 accCount = 0;
 
     mutable juce::CriticalSection resultsLock;
     AnalysisResults results;

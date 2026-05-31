@@ -61,6 +61,11 @@ public:
     Analyzer& getAnalyzer() noexcept { return analyzer; }
     Maximizer& getMaximizer() noexcept { return maximizer; }
 
+    /** When true, the analyzer is fed the pre-chain INPUT (so the Assistant
+        measures the source); otherwise it meters the processed output. */
+    void setCaptureInput (bool shouldCapture) noexcept { captureInput.store (shouldCapture); }
+    bool isCapturingInput() const noexcept { return captureInput.load(); }
+
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 
@@ -79,6 +84,7 @@ private:
     juce::dsp::DelayLine<float, juce::dsp::DelayLineInterpolationTypes::None> bypassDelay;
 
     Analyzer analyzer;
+    std::atomic<bool> captureInput { false };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (RareSteakAudioProcessor)
 };

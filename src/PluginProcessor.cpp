@@ -79,13 +79,20 @@ void RareSteakAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     for (int ch = getTotalNumInputChannels(); ch < getTotalNumOutputChannels(); ++ch)
         buffer.clear (ch, 0, buffer.getNumSamples());
 
+    const bool capturing = captureInput.load();
+
+    // During an Assistant capture, measure the pre-chain INPUT (the source).
+    if (capturing)
+        analyzer.pushAudio (buffer);
+
     // Run the mastering chain in order.
     for (auto* m : chain)
         m->process (buffer);
 
-    // Feed the metering path with the processed output. Lock-free; the heavy
-    // lifting happens off-thread.
-    analyzer.pushAudio (buffer);
+    // Otherwise meter the processed OUTPUT (what you deliver). Lock-free; the
+    // heavy lifting happens off-thread.
+    if (! capturing)
+        analyzer.pushAudio (buffer);
 }
 
 void RareSteakAudioProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer,

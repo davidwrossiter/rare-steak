@@ -9,6 +9,8 @@
 #include "dsp/Limiter.h"
 #include "dsp/Biquad.h"
 #include "dsp/LinkwitzRiley3.h"
+#include "assistant/Assistant.h"
+#include "assistant/TargetProfile.h"
 
 #include <juce_audio_basics/juce_audio_basics.h>
 
@@ -321,6 +323,30 @@ static void testCrossover()
     }
 }
 
+static void testAssistant()
+{
+    std::cout << "[Assistant]\n";
+
+    AnalysisResults a;
+    a.sampleRate = 48000.0;
+    a.hasSpectrum = true;
+    a.spectrumDb.assign ((size_t) SpectrumAnalyzer::numBins, -30.0f); // flat source
+    a.integratedLufs = -20.0f;
+    a.crestFactorDb  = 16.0f; // peaky
+    a.widthRatio     = 0.2f;  // narrow
+
+    const auto s = assistant::compute (a, targets::hipHopStreaming);
+
+    checkNear (s.inputGain, 6.0, 0.1, "input gain pushes toward target LUFS (-14 from -20)");
+    check (s.lowShelfGain > 0.5f, "flat source -> low shelf boost toward hip-hop curve");
+    check (s.highShelfGain < 0.0f, "flat source -> top trimmed (warm, un-hyped)");
+    check (s.bandRatio[1] > 1.5f, "peaky source -> multiband compression engaged");
+    check (s.bandRatio[0] > s.bandRatio[1], "low band compresses a touch more (808 control)");
+    check (s.width > 100.0f, "narrow source -> widened");
+    checkNear (s.satDrive, 2.0, 0.01, "applies the target's default saturation");
+    checkNear (s.ceiling, -1.0, 0.01, "ceiling held at -1 dBTP");
+}
+
 //==============================================================================
 int main()
 {
@@ -331,6 +357,7 @@ int main()
     testLimiter();
     testEq();
     testCrossover();
+    testAssistant();
 
     std::cout << "=======================\n"
               << (failures == 0 ? "ALL PASSED" : "FAILED")

@@ -8,9 +8,9 @@
 #include <memory>
 
 //==============================================================================
-/** Metering UI + a minimal control strip for the maximizer (input gain,
-    ceiling, clip drive) and a gain-reduction readout. The full mastering UI
-    arrives in the polish phase. */
+/** Metering + the Assistant: a MASTER button that listens to the source for a
+    few seconds, then configures the whole chain toward the selected hip-hop
+    target. Plus a minimal maximizer control strip. The full UI is Phase 7. */
 class RareSteakAudioProcessorEditor final : public juce::AudioProcessorEditor,
                                             private juce::Timer
 {
@@ -24,7 +24,15 @@ public:
 private:
     using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
 
+    struct Layout
+    {
+        juce::Rectangle<int> header, status, spectrum, meters, controls;
+    };
+    Layout computeLayout() const;
+
     void timerCallback() override;
+    void startCapture();
+    void finishCapture();
     void drawSpectrum (juce::Graphics&, juce::Rectangle<float> area);
     void drawMeters   (juce::Graphics&, juce::Rectangle<float> area);
     void setupKnob (juce::Slider&, juce::Label&, const juce::String& name,
@@ -34,6 +42,15 @@ private:
 
     RareSteakAudioProcessor& processorRef;
     AnalysisResults latest;
+
+    juce::TextButton masterButton { "MASTER" };
+    juce::ComboBox   targetBox;
+    juce::Label      statusLabel;
+
+    bool capturing = false;
+    int  captureFramesRemaining = 0;
+    static constexpr double captureSeconds = 6.0;
+    static constexpr int timerHz = 30;
 
     juce::Slider inputGainKnob, ceilingKnob, clipDriveKnob;
     juce::Label  inputGainLabel, ceilingLabel, clipDriveLabel;
