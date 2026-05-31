@@ -8,6 +8,7 @@
 #include "analysis/SpectrumAnalyzer.h"
 #include "dsp/Limiter.h"
 #include "dsp/Biquad.h"
+#include "dsp/LinkwitzRiley3.h"
 
 #include <juce_audio_basics/juce_audio_basics.h>
 
@@ -277,6 +278,49 @@ static void testEq()
       check (biquadGainDb (bq, 10000.0, sr) > -1.0, "HPF @1k passes 10 kHz"); }
 }
 
+static void testCrossover()
+{
+    std::cout << "[LinkwitzRiley3 crossover]\n";
+    const double sr = 48000.0;
+    const int N = (int) sr;
+
+    LinkwitzRiley3 xo;
+    juce::dsp::ProcessSpec spec { sr, (juce::uint32) N, (juce::uint32) 2 };
+    xo.prepare (spec);
+    xo.setCrossovers (150.0f, 2500.0f);
+
+    juce::AudioBuffer<float> low (2, N), mid (2, N), high (2, N), sum (2, N);
+
+    auto rmsSecondHalf = [N] (const float* p)
+    {
+        double s = 0.0; const int h = N / 2;
+        for (int n = h; n < N; ++n) s += (double) p[n] * p[n];
+        return std::sqrt (s / (N - h));
+    };
+
+    for (double f : { 50.0, 150.0, 500.0, 2500.0, 9000.0 })
+    {
+        juce::AudioBuffer<float> in (2, N);
+        for (int c = 0; c < 2; ++c)
+            for (int n = 0; n < N; ++n)
+                in.setSample (c, n, (float) std::sin (2.0 * pi * f * n / sr));
+
+        xo.reset();
+        xo.split (in, low, mid, high, N, 2);
+
+        for (int c = 0; c < 2; ++c)
+        {
+            sum.copyFrom (c, 0, low,  c, 0, N);
+            sum.addFrom  (c, 0, mid,  c, 0, N);
+            sum.addFrom  (c, 0, high, c, 0, N);
+        }
+
+        const double g = rmsSecondHalf (sum.getReadPointer (0)) / rmsSecondHalf (in.getReadPointer (0));
+        checkNear (20.0 * std::log10 (g), 0.0, 0.6,
+                   "bands sum flat at " + juce::String ((int) f).toStdString() + " Hz");
+    }
+}
+
 //==============================================================================
 int main()
 {
@@ -286,6 +330,7 @@ int main()
     testSpectrum();
     testLimiter();
     testEq();
+    testCrossover();
 
     std::cout << "=======================\n"
               << (failures == 0 ? "ALL PASSED" : "FAILED")

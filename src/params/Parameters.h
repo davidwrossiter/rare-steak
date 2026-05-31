@@ -72,6 +72,77 @@ namespace params
             gainRange(), 0.0f, db));
     }
 
+    // --- Multiband dynamics -------------------------------------------------
+    inline constexpr const char* dynXoverLo = "dyn_xover_lo";
+    inline constexpr const char* dynXoverHi = "dyn_xover_hi";
+    inline constexpr std::array<const char*, 3> dynThresh  { "dyn_lo_thresh",  "dyn_mid_thresh",  "dyn_hi_thresh" };
+    inline constexpr std::array<const char*, 3> dynRatio   { "dyn_lo_ratio",   "dyn_mid_ratio",   "dyn_hi_ratio" };
+    inline constexpr std::array<const char*, 3> dynAttack  { "dyn_lo_attack",  "dyn_mid_attack",  "dyn_hi_attack" };
+    inline constexpr std::array<const char*, 3> dynRelease { "dyn_lo_release", "dyn_mid_release", "dyn_hi_release" };
+    inline constexpr std::array<const char*, 3> dynMakeup  { "dyn_lo_makeup",  "dyn_mid_makeup",  "dyn_hi_makeup" };
+    inline constexpr std::array<const char*, 3> dynBandName { "Low", "Mid", "High" };
+
+    inline void addDynamics (juce::AudioProcessorValueTreeState::ParameterLayout& layout)
+    {
+        using Float = juce::AudioParameterFloat;
+        auto hz = juce::AudioParameterFloatAttributes().withLabel ("Hz");
+        auto db = juce::AudioParameterFloatAttributes().withLabel ("dB");
+        auto ms = juce::AudioParameterFloatAttributes().withLabel ("ms");
+
+        layout.add (std::make_unique<Float> (juce::ParameterID { dynXoverLo, 1 }, "Crossover Low",
+            freqRange (40.0f, 500.0f), 150.0f, hz));
+        layout.add (std::make_unique<Float> (juce::ParameterID { dynXoverHi, 1 }, "Crossover High",
+            freqRange (500.0f, 8000.0f), 2500.0f, hz));
+
+        auto msRange = [] { auto r = juce::NormalisableRange<float> (0.5f, 200.0f, 0.1f); r.setSkewForCentre (20.0f); return r; };
+        auto relRange = [] { auto r = juce::NormalisableRange<float> (10.0f, 1000.0f, 1.0f); r.setSkewForCentre (150.0f); return r; };
+
+        for (int b = 0; b < 3; ++b)
+        {
+            const auto name = juce::String (dynBandName[(size_t) b]) + " ";
+            layout.add (std::make_unique<Float> (juce::ParameterID { dynThresh[(size_t) b], 1 }, name + "Threshold",
+                juce::NormalisableRange<float> { -40.0f, 0.0f, 0.01f }, 0.0f, db));
+            layout.add (std::make_unique<Float> (juce::ParameterID { dynRatio[(size_t) b], 1 }, name + "Ratio",
+                juce::NormalisableRange<float> { 1.0f, 20.0f, 0.01f, 0.5f }, 1.0f));
+            layout.add (std::make_unique<Float> (juce::ParameterID { dynAttack[(size_t) b], 1 }, name + "Attack",
+                msRange(), 20.0f, ms));
+            layout.add (std::make_unique<Float> (juce::ParameterID { dynRelease[(size_t) b], 1 }, name + "Release",
+                relRange(), 150.0f, ms));
+            layout.add (std::make_unique<Float> (juce::ParameterID { dynMakeup[(size_t) b], 1 }, name + "Makeup",
+                juce::NormalisableRange<float> { 0.0f, 12.0f, 0.01f }, 0.0f, db));
+        }
+    }
+
+    // --- Saturation ---------------------------------------------------------
+    inline constexpr const char* satDrive = "sat_drive";
+    inline constexpr const char* satMix   = "sat_mix";
+
+    inline void addSaturation (juce::AudioProcessorValueTreeState::ParameterLayout& layout)
+    {
+        using Float = juce::AudioParameterFloat;
+        layout.add (std::make_unique<Float> (juce::ParameterID { satDrive, 1 }, "Sat Drive",
+            juce::NormalisableRange<float> { 0.0f, 24.0f, 0.01f }, 0.0f,
+            juce::AudioParameterFloatAttributes().withLabel ("dB")));
+        layout.add (std::make_unique<Float> (juce::ParameterID { satMix, 1 }, "Sat Mix",
+            juce::NormalisableRange<float> { 0.0f, 100.0f, 0.1f }, 100.0f,
+            juce::AudioParameterFloatAttributes().withLabel ("%")));
+    }
+
+    // --- Imager -------------------------------------------------------------
+    inline constexpr const char* imgWidth    = "img_width";
+    inline constexpr const char* imgMonoFreq = "img_mono_freq";
+
+    inline void addImager (juce::AudioProcessorValueTreeState::ParameterLayout& layout)
+    {
+        using Float = juce::AudioParameterFloat;
+        layout.add (std::make_unique<Float> (juce::ParameterID { imgWidth, 1 }, "Width",
+            juce::NormalisableRange<float> { 0.0f, 200.0f, 0.1f }, 100.0f,
+            juce::AudioParameterFloatAttributes().withLabel ("%")));
+        layout.add (std::make_unique<Float> (juce::ParameterID { imgMonoFreq, 1 }, "Mono Below",
+            juce::NormalisableRange<float> { 0.0f, 300.0f, 1.0f }, 120.0f,
+            juce::AudioParameterFloatAttributes().withLabel ("Hz")));
+    }
+
     // --- Maximizer ----------------------------------------------------------
     inline constexpr const char* maxInputGain = "max_input_gain";
     inline constexpr const char* maxCeiling   = "max_ceiling";
@@ -109,6 +180,9 @@ namespace params
     {
         juce::AudioProcessorValueTreeState::ParameterLayout layout;
         addEqualizer (layout);
+        addDynamics (layout);
+        addSaturation (layout);
+        addImager (layout);
         addMaximizer (layout);
         return layout;
     }
